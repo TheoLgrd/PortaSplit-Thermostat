@@ -25,54 +25,42 @@
     "step": {
       "init": {
         "title": "Thermostat settings",
-        "description": "Set temperatures in °C. Enable Home Assistant priority and the daily pause in their respective sections. To pause for open windows, select at least one contact sensor.",
+        "description": "Choose a category. Each page saves its own settings.",
+        "menu_options": {
+          "sensors": "Sensors and regulation",
+          "presets": "Presets and Boost",
+          "device_controls": "Midea controls",
+          "daily_pause": "Daily pause",
+          "windows": "Windows",
+          "presence": "Presence"
+        }
+      },
+      "sensors": {
+        "title": "Sensors and regulation",
+        "description": "A separate room sensor is recommended. Outdoor temperature is for reference.",
         "data": {
           "indoor_sensor": "Separate indoor sensor",
           "outdoor_sensor": "Separate outdoor sensor",
-          "max_correction": "Maximum setpoint correction",
-          "boost_minutes": "Boost duration",
-          "window_sensors": "Window contact sensors",
-          "window_open_seconds": "Delay after a window opens",
-          "window_close_seconds": "Delay after all windows close",
-          "beep": "Midea confirmation beep"
+          "max_correction": "Maximum setpoint correction"
         },
         "data_description": {
           "indoor_sensor": "Leave blank to use the Midea indoor reading.",
           "outdoor_sensor": "Leave blank to use the Midea outdoor sensor, if available.",
-          "max_correction": "Limits the correction based on the difference between the two indoor readings. Use zero to send the setpoint directly.",
+          "max_correction": "Limits the correction based on the difference between the two indoor readings. Use zero to send the setpoint directly."
+        }
+      },
+      "presets": {
+        "title": "Presets and Boost",
+        "description": "Setpoints are in °C. Boost restores the previous setting when it ends.",
+        "data": {
+          "boost_minutes": "Boost duration",
+          "night_silent": "Enable outdoor silent mode with Night"
+        },
+        "data_description": {
           "boost_minutes": "When the timer ends, the thermostat returns to the setting used before Boost.",
-          "window_sensors": "Optional. Leave empty to disable window pause. Any open window triggers a pause after the set delay.",
-          "window_open_seconds": "How long at least one window must stay open before the thermostat pauses.",
-          "window_close_seconds": "How long all windows must stay closed before the thermostat resumes.",
-          "beep": "Changing this setting reloads Midea Smart AC. The appliance applies it with the next climate command."
+          "night_silent": "Uses the outdoor unit's silent mode when Midea Smart AC exposes it. The thermostat turns it off when leaving Night if it was the one that enabled it."
         },
         "sections": {
-          "device_controls": {
-            "name": "Appliance controls",
-            "description": "Home Assistant priority and the display can be set independently.",
-            "data": {
-              "lock_controls": "Give Home Assistant priority",
-              "display_mode": "Midea display"
-            },
-            "data_description": {
-              "lock_controls": "After a direct change on the Midea, the thermostat restores the mode, power state, and setpoint chosen in Home Assistant.",
-              "display_mode": "Applies when the Midea is running and exposes a display switch in Midea Smart AC."
-            }
-          },
-          "daily_pause": {
-            "name": "Daily pause",
-            "description": "The time range uses Home Assistant's time zone and can cross midnight.",
-            "data": {
-              "pause_enabled": "Enable daily pause",
-              "pause_start": "Pause start",
-              "pause_end": "Pause end"
-            },
-            "data_description": {
-              "pause_enabled": "The Midea turns off at the start of the time range. If it was running, it resumes its previous mode at the end unless you turn it off from the thermostat.",
-              "pause_start": "Home Assistant local time to turn off the appliance.",
-              "pause_end": "Local time to restore the previous mode, subject to window pause or a manual stop."
-            }
-          },
           "heat_presets": {
             "name": "Heating setpoints",
             "data": {
@@ -94,10 +82,64 @@
             }
           }
         }
+      },
+      "device_controls": {
+        "title": "Midea controls",
+        "data": {
+          "lock_controls": "Give Home Assistant priority",
+          "display_mode": "Midea display",
+          "beep": "Midea confirmation beep"
+        },
+        "data_description": {
+          "lock_controls": "After a direct change on the Midea, the thermostat restores the mode, power state, and setpoint chosen in Home Assistant.",
+          "display_mode": "Applies when the Midea is running and exposes a display switch in Midea Smart AC.",
+          "beep": "Changing this setting reloads Midea Smart AC. The appliance applies it with the next climate command."
+        }
+      },
+      "daily_pause": {
+        "title": "Daily pause",
+        "description": "The time range uses Home Assistant's time zone and can cross midnight.",
+        "data": {
+          "pause_enabled": "Enable daily pause",
+          "pause_start": "Pause start",
+          "pause_end": "Pause end"
+        },
+        "data_description": {
+          "pause_enabled": "The Midea turns off at the start of the time range. If it was running, it resumes its previous mode at the end unless you turn it off from the thermostat.",
+          "pause_start": "Home Assistant local time to turn off the appliance.",
+          "pause_end": "Local time to restore the previous mode, subject to window pause or a manual stop."
+        }
+      },
+      "windows": {
+        "title": "Windows",
+        "description": "Select the windows to monitor. The Midea can resume once all contacts confirm they are closed.",
+        "data": {
+          "window_sensors": "Window contact sensors",
+          "window_open_seconds": "Delay after a window opens",
+          "window_close_seconds": "Delay after all windows close"
+        },
+        "data_description": {
+          "window_sensors": "Optional. Leave empty to disable window pause. Any open window triggers a pause after the set delay.",
+          "window_open_seconds": "How long at least one window must stay open before the thermostat pauses.",
+          "window_close_seconds": "How long all windows must stay closed before the thermostat resumes."
+        }
+      },
+      "presence": {
+        "title": "Presence",
+        "description": "An active signal means someone is present. This feature is optional. When presence returns, other pauses still apply before the previous setting resumes.",
+        "data": {
+          "presence_entity": "Presence switch or sensor",
+          "presence_action": "Action when away"
+        },
+        "data_description": {
+          "presence_entity": "Leave this field empty to disable the feature. You can use a switch, a toggle helper, or a binary sensor.",
+          "presence_action": "You can turn the Midea off or temporarily apply a preset."
+        }
       }
     },
     "error": {
-      "pause_same_time": "The pause start and end must be different."
+      "pause_same_time": "The pause start and end must be different.",
+      "invalid_presence_entity": "Select a presence entity independent of the thermostat and Midea Smart AC."
     }
   },
   "selector": {
@@ -106,6 +148,15 @@
         "follow": "Leave under appliance control",
         "on": "On",
         "off": "Off"
+      }
+    },
+    "presence_action": {
+      "options": {
+        "off": "Turn off the Midea",
+        "away": "Away preset",
+        "eco": "Eco preset",
+        "comfort": "Comfort preset",
+        "sleep": "Night preset"
       }
     }
   },
@@ -177,6 +228,27 @@
           },
           "outdoor_temperature_c": {
             "name": "Outdoor temperature (°C)"
+          },
+          "presence_detected": {
+            "name": "Presence",
+            "state": {
+              "true": "Present",
+              "false": "Away"
+            }
+          },
+          "presence_paused": {
+            "name": "Stopped while away",
+            "state": {
+              "true": "Yes",
+              "false": "No"
+            }
+          },
+          "night_silent_active": {
+            "name": "Outdoor silent mode",
+            "state": {
+              "true": "On",
+              "false": "Off"
+            }
           }
         }
       }

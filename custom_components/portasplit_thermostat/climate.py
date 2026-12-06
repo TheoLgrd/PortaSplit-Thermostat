@@ -19,6 +19,7 @@ from homeassistant.components.climate import (
     ATTR_SWING_MODES,
     PRESET_BOOST,
     PRESET_NONE,
+    PRESET_SLEEP,
     SERVICE_SET_HVAC_MODE,
     SERVICE_SET_PRESET_MODE,
     SERVICE_SET_SWING_MODE,
@@ -28,7 +29,13 @@ from homeassistant.components.climate import (
     HVACAction,
     HVACMode,
 )
-from homeassistant.const import ATTR_TEMPERATURE, PRECISION_TENTHS, UnitOfTemperature
+from homeassistant.const import (
+    ATTR_TEMPERATURE,
+    PRECISION_TENTHS,
+    STATE_OFF,
+    STATE_ON,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -44,6 +51,8 @@ from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import PortaSplitConfigEntry
 from .const import (
+    ABSENCE_PRESETS,
+    ABSENCE_TURN_OFF,
     CONF_BOOST_MINUTES,
     CONF_COOL,
     CONF_CORRECTION,
@@ -51,10 +60,12 @@ from .const import (
     CONF_HEAT,
     CONF_INDOOR,
     CONF_LOCK,
+    CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
     CONF_PAUSE_ENABLED,
     CONF_PAUSE_END,
     CONF_PAUSE_START,
+    CONF_PRESENCE_ACTION,
     CONF_WINDOW_CLOSE_SECONDS,
     CONF_WINDOW_OPEN_SECONDS,
     CORRECTION_INTERVAL,
@@ -94,6 +105,8 @@ class ThermostatPreferences(ExtraStoredData):
     window_references: tuple[str, ...]
     locked_mode: HVACMode | None
     pause: dict[str, Any] | None
+    presence: dict[str, Any] | None
+    quiet_managed: bool
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -106,6 +119,8 @@ class ThermostatPreferences(ExtraStoredData):
             "window_references": list(self.window_references),
             "locked_mode": self.locked_mode,
             "pause": self.pause,
+            "presence": self.presence,
+            "quiet_managed": self.quiet_managed,
         }
 
 
@@ -184,7 +199,15 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             else None
         )
         self._schedule_active = False
-        self._schedule_resume_mode: HVACMode | None = None
+        self._power_resume_mode: HVACMode | None = None
+        self._night_silent = midea.options.get(CONF_NIGHT_SILENT, False)
+        self._quiet_managed = False
+        self._presence_action = midea.options.get(
+            CONF_PRESENCE_ACTION, ABSENCE_TURN_OFF
+        )
+        self._was_away = False
+        self._presence_holding = False
+        self._presence_preset_changed = False
         self._presets = {
             HVACMode.HEAT: DEFAULT_PRESETS[HVACMode.HEAT]
             | midea.options.get(CONF_HEAT, {}),
@@ -230,6 +253,8 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
 
     @property
     def preset_mode(self) -> str:
+        if self._presence_action in ABSENCE_PRESETS and self._away():
+            return self._presence_action
         return self._profile
 
     @property
@@ -282,27 +307,53 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             attributes["requested_hvac_mode"] = self._locked_mode
         if self._daily_pause:
             attributes["scheduled_pause_active"] = self._during_schedule()
-            attributes["scheduled_resume_mode"] = self._schedule_resume_mode
+            attributes["scheduled_resume_mode"] = (
+                self._power_resume_mode if self._schedule_active else None
+            )
+        if self._midea.presence_reference:
+            attributes["presence_detected"] = self._midea.presence_detected
+            attributes["presence_paused"] = (
+                self._presence_holding and self.hvac_mode == HVACMode.OFF
+            )
+        if self._night_silent:
+            state = self._midea.switch_state("out_silent")
+            attributes["night_silent_active"] = (
+                state == STATE_ON if state is not None else None
+            )
         return attributes
 
     @property
     def extra_restore_state_data(self) -> ThermostatPreferences:
         return ThermostatPreferences(
-            self._manual.copy(),
-            self._profile,
-            self._last_thermal_mode,
-            self._boost_until,
-            self._previous_profile,
-            self._window_resume_mode,
-            self._midea.window_references,
-            self._locked_mode if self._lock_controls else None,
-            {
+            manual=self._manual.copy(),
+            profile=self._profile,
+            last_mode=self._last_thermal_mode,
+            boost_until=self._boost_until,
+            previous_profile=self._previous_profile,
+            window_resume_mode=self._window_resume_mode,
+            window_references=self._midea.window_references,
+            locked_mode=self._locked_mode if self._lock_controls else None,
+            pause={
                 "settings": self._daily_pause.settings,
                 "active": self._schedule_active,
-                "resume_mode": self._schedule_resume_mode,
+                "resume_mode": self._power_resume_mode
+                if self._schedule_active or not self._presence_holding
+                else None,
             }
             if self._daily_pause
             else None,
+            presence={
+                "reference": self._midea.presence_reference,
+                "action": self._presence_action,
+                "away": self._was_away,
+                "active": self._presence_holding,
+                "resume_mode": self._power_resume_mode
+                if self._presence_holding or not self._schedule_active
+                else None,
+            }
+            if self._midea.presence_reference
+            else None,
+            quiet_managed=self._quiet_managed,
         )
 
     async def async_added_to_hass(self) -> None:
@@ -321,6 +372,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                     self._manual[mode] = value
                     self._awaiting_initial_target = False
             self._restore_timed_controls(saved)
+            self._quiet_managed = saved.get("quiet_managed") is True
             if self._lock_controls and saved.get("locked_mode") in HVAC_MODES:
                 self._locked_mode = HVACMode(saved["locked_mode"])
 
@@ -349,6 +401,9 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             self._daily_pause
             or self._lock_controls
             or self._display_mode != DISPLAY_FOLLOW
+            or self._night_silent
+            or self._quiet_managed
+            or self._midea.presence_reference
         ):
             self._async_request_sync()
 
@@ -389,7 +444,27 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             self._schedule_active = bool(pause.get("active"))
             resume_mode = pause.get("resume_mode")
             if resume_mode in HVAC_MODES and resume_mode != HVACMode.OFF:
-                self._schedule_resume_mode = HVACMode(resume_mode)
+                self._power_resume_mode = HVACMode(resume_mode)
+        if (
+            self._midea.presence_reference
+            and (presence := saved.get("presence"))
+            and presence.get("reference") == self._midea.presence_reference
+            and presence.get("action") == self._presence_action
+        ):
+            self._was_away = presence.get("away") is True
+            self._presence_holding = presence.get("active") is True
+            resume_mode = presence.get("resume_mode")
+            if resume_mode in HVAC_MODES and resume_mode != HVACMode.OFF:
+                self._power_resume_mode = HVACMode(resume_mode)
+
+    def _away(self) -> bool:
+        if not self._midea.presence_reference:
+            return False
+        detected = self._midea.presence_detected
+        return self._was_away if detected is None else not detected
+
+    def _presence_blocks_power(self) -> bool:
+        return self._presence_action == ABSENCE_TURN_OFF and self._away()
 
     def _during_schedule(self) -> bool:
         if not self._daily_pause:
@@ -435,9 +510,16 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             self._boost_until = None
         self._profile = preset_mode
         self._async_schedule_boost()
+        if self._night_silent or self._quiet_managed:
+            self._async_request_sync()
 
     @callback
     def _async_source_changed(self) -> None:
+        away = self._away()
+        if away != self._was_away:
+            self._was_away = away
+            self._presence_preset_changed = self._presence_action in ABSENCE_PRESETS
+            self._async_request_sync()
         window_open = self._midea.window_open
         if window_open is not self._window_open:
             self._window_open = window_open
@@ -454,7 +536,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         mode = self.hvac_mode
         if self._lock_controls and self._locked_mode is None and mode is not None:
             self._locked_mode = (
-                self._schedule_resume_mode or self._window_resume_mode or mode
+                self._power_resume_mode or self._window_resume_mode or mode
             )
         preferred = self._locked_mode if self._lock_controls else mode
         if preferred in THERMAL_MODES:
@@ -493,6 +575,8 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                 and preset in (None, PRESET_NONE)
                 and old_preset in (None, PRESET_NONE)
                 and not self._during_schedule()
+                and not self._presence_blocks_power()
+                and self.preset_mode == self._profile
                 and not self._window_blocks_start()
             )
         ):
@@ -502,17 +586,23 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             else:
                 self._manual[mode] = self._bounded_target(target - self._correction())
                 self._async_select_profile(PRESET_NONE)
-        if mode != old_mode and (self._lock_controls or self._daily_pause):
+        if mode != old_mode and (
+            self._lock_controls
+            or self._daily_pause
+            or self._midea.presence_reference
+            or self._night_silent
+            or self._quiet_managed
+        ):
             self._async_request_sync()
         if self._display_mode != DISPLAY_FOLLOW:
-            display = self._midea.display_state
+            display = self._midea.switch_state("display")
             if display != self._observed_display or mode != old_mode:
                 self._observed_display = display
                 self._async_request_sync()
 
     def _preference_mode(self) -> HVACMode:
         for mode in (
-            self._schedule_resume_mode,
+            self._power_resume_mode,
             self._window_resume_mode,
             self._locked_mode,
             self.hvac_mode,
@@ -532,7 +622,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         return min(high, max(low, round(value / TEMP_STEP) * TEMP_STEP))
 
     def _room_target(self, mode: HVACMode) -> float:
-        value = self._presets[mode].get(self._profile, self._manual[mode])
+        value = self._presets[mode].get(self.preset_mode, self._manual[mode])
         return self._bounded_target(value)
 
     def _same_target(self, first: float, second: float) -> bool:
@@ -557,6 +647,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             or mode not in THERMAL_MODES
             or self._window_blocks_start()
             or self._during_schedule()
+            or self._presence_blocks_power()
             or (self._locked_mode is not None and mode != self._locked_mode)
         ):
             return
@@ -590,19 +681,27 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             previous = (
                 self._window_resume_mode,
                 self._schedule_active,
-                self._schedule_resume_mode,
+                self._presence_holding,
+                self._power_resume_mode,
             )
             try:
-                paused, schedule_resumed = await self._async_reconcile_schedule()
+                paused, power_resumed = await self._async_reconcile_power_pause()
                 if not paused:
                     window_resumed = await self._async_reconcile_window()
                     reconciled = await self._async_reconcile_lock()
+                    profile_changed = self._presence_preset_changed
+                    self._presence_preset_changed = False
                     await self._async_send_target(
                         automatic=not (
-                            expired or schedule_resumed or window_resumed or reconciled
+                            expired
+                            or power_resumed
+                            or window_resumed
+                            or reconciled
+                            or profile_changed
                         )
                     )
                     await self._async_apply_display()
+                    await self._async_apply_night_silence()
             except HomeAssistantError as error:
                 _LOGGER.debug("Could not adjust %s: %s", self._midea.entity_id, error)
             finally:
@@ -612,33 +711,44 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                     != (
                         self._window_resume_mode,
                         self._schedule_active,
-                        self._schedule_resume_mode,
+                        self._presence_holding,
+                        self._power_resume_mode,
                     )
                 ):
                     self.async_write_ha_state()
 
-    async def _async_reconcile_schedule(self) -> tuple[bool, bool]:
+    async def _async_reconcile_power_pause(self) -> tuple[bool, bool]:
+        """Stop for the schedule or absence and resume once both allow it."""
         mode = self.hvac_mode
-        if self._during_schedule():
-            if not self._schedule_active and mode is not None:
-                wanted = self._locked_mode or self._window_resume_mode or mode
-                self._schedule_resume_mode = wanted if wanted != HVACMode.OFF else None
-                self._schedule_active = True
+        scheduled = self._during_schedule()
+        absent = self._presence_blocks_power()
+        if scheduled or absent:
+            if mode is not None:
+                if not (
+                    self._schedule_active
+                    or self._presence_holding
+                    or self._power_resume_mode
+                ):
+                    wanted = self._locked_mode or self._window_resume_mode or mode
+                    self._power_resume_mode = wanted if wanted != HVACMode.OFF else None
+                self._schedule_active = scheduled
+                self._presence_holding = absent
             if mode not in (None, HVACMode.OFF):
                 await self._async_change_mode(HVACMode.OFF)
             return True, False
         self._schedule_active = False
-        if (resume := self._schedule_resume_mode) is None or mode is None:
+        self._presence_holding = False
+        if (resume := self._power_resume_mode) is None or mode is None:
             return False, False
         if resume in WINDOW_PAUSE_MODES and self._window_blocks_start():
             self._window_resume_mode = resume
-            self._schedule_resume_mode = None
+            self._power_resume_mode = None
             return False, False
         if resume in self.hvac_modes:
             await self._async_change_mode(resume)
             if self.hvac_mode != resume:
                 return False, False
-        self._schedule_resume_mode = None
+        self._power_resume_mode = None
         self._window_resume_mode = None
         return False, self.hvac_mode == resume
 
@@ -665,13 +775,30 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         if (
             self._display_mode == DISPLAY_FOLLOW
             or self.hvac_mode in (None, HVACMode.OFF)
-            or self._midea.display_state in (None, self._display_mode)
+            or self._midea.switch_state("display") in (None, self._display_mode)
         ):
             return
         now = monotonic()
         if now - self._last_display_write >= 10:
             self._last_display_write = now
-            await self._midea.async_set_display(self._display_mode)
+            await self._midea.async_set_switch("display", self._display_mode)
+
+    async def _async_apply_night_silence(self) -> None:
+        if (
+            not (self._night_silent or self._quiet_managed)
+            or self.hvac_mode in (None, HVACMode.OFF)
+            or (current := self._midea.switch_state("out_silent")) is None
+        ):
+            return
+        if self._night_silent and self.preset_mode == PRESET_SLEEP:
+            if current == STATE_OFF:
+                await self._midea.async_set_switch("out_silent", STATE_ON)
+                self._quiet_managed = True
+                self.async_write_ha_state()
+        elif self._quiet_managed:
+            await self._midea.async_set_switch("out_silent", STATE_OFF)
+            self._quiet_managed = False
+            self.async_write_ha_state()
 
     def _confirmed_window(self) -> bool | None:
         if (
@@ -739,13 +866,15 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             if mode in THERMAL_MODES:
                 self._last_thermal_mode = mode
         scheduled = self._during_schedule()
+        absent = self._presence_blocks_power()
         window_blocked = mode in WINDOW_PAUSE_MODES and self._window_blocks_start()
         self._schedule_active = scheduled
-        self._schedule_resume_mode = (
-            mode if scheduled and mode != HVACMode.OFF else None
+        self._presence_holding = absent
+        self._power_resume_mode = (
+            mode if (scheduled or absent) and mode != HVACMode.OFF else None
         )
         self._window_resume_mode = mode if window_blocked else None
-        blocked = scheduled or window_blocked
+        blocked = scheduled or absent or window_blocked
         self.async_write_ha_state()
         await self._async_change_mode(HVACMode.OFF if blocked else mode)
 
@@ -759,7 +888,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         async with self._midea.lock:
             if self.hvac_mode == HVACMode.OFF:
                 await self._async_user_mode(
-                    self._schedule_resume_mode
+                    self._power_resume_mode
                     or self._window_resume_mode
                     or self._preference_mode()
                 )

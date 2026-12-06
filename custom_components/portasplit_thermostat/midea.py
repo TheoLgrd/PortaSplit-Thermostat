@@ -34,7 +34,9 @@ from .const import (
     CONF_DISPLAY,
     CONF_INDOOR,
     CONF_MIDEA,
+    CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
+    CONF_PRESENCE_ENTITY,
     CONF_WINDOWS,
     DISPLAY_FOLLOW,
     DOMAIN,
@@ -71,6 +73,7 @@ class Midea:
         self.registry = er.async_get(hass)
         self.unique_id = entry.data[CONF_MIDEA]
         self.options = entry.options
+        self.presence_reference: str | None = self.options.get(CONF_PRESENCE_ENTITY)
         self.window_references: tuple[str, ...] = tuple(
             sorted(self.options.get(CONF_WINDOWS, ()))
         )
@@ -99,21 +102,21 @@ class Midea:
                 return entry
         return None
 
-    @property
-    def display_entity_id(self) -> str | None:
-        """Find the Midea Smart AC display switch by its stable ID."""
+    def switch_id(self, feature: str) -> str | None:
+        """Find a Midea Smart AC switch by its stable ID."""
         return self.registry.async_get_entity_id(
-            "switch", MIDEA_DOMAIN, f"{self.unique_id}-display"
+            "switch", MIDEA_DOMAIN, f"{self.unique_id}-{feature}"
         )
 
-    @property
-    def display_state(self) -> str | None:
-        state = self.state(self.display_entity_id)
+    def switch_state(self, feature: str) -> str | None:
+        state = self.state(self.switch_id(feature))
         return state.state if state and state.state in (STATE_ON, STATE_OFF) else None
 
-    async def async_set_display(self, value: str) -> None:
-        """Apply a display preference when the switch is present and responsive."""
-        if (entity_id := self.display_entity_id) and self.display_state not in (
+    async def async_set_switch(self, feature: str, value: str) -> None:
+        """Apply a preference when the driver exposes a responsive switch."""
+        if (entity_id := self.switch_id(feature)) and self.switch_state(
+            feature
+        ) not in (
             None,
             value,
         ):
@@ -158,6 +161,17 @@ class Midea:
         if registered := self.registry.async_get(reference):
             return registered.entity_id
         return reference if valid_entity_id(reference) else None
+
+    @property
+    def presence_detected(self) -> bool | None:
+        """Read a switch, toggle helper or presence sensor."""
+        if (
+            self.presence_reference
+            and (state := self.state(self.resolve_entity_id(self.presence_reference)))
+            and state.state in (STATE_ON, STATE_OFF)
+        ):
+            return state.state == STATE_ON
+        return None
 
     @property
     def window_open(self) -> bool | None:
@@ -242,7 +256,11 @@ class Midea:
             if sensors:
                 ids += [self.sensor_id(CONF_INDOOR), self.sensor_id(CONF_OUTDOOR)]
                 if self.options.get(CONF_DISPLAY, DISPLAY_FOLLOW) != DISPLAY_FOLLOW:
-                    ids.append(self.display_entity_id)
+                    ids.append(self.switch_id("display"))
+                if self.options.get(CONF_NIGHT_SILENT):
+                    ids.append(self.switch_id("out_silent"))
+                if self.presence_reference:
+                    ids.append(self.resolve_entity_id(self.presence_reference))
                 ids.extend(
                     self.resolve_entity_id(reference)
                     for reference in self.window_references

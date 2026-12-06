@@ -29,6 +29,8 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
+    ABSENCE_ACTIONS,
+    ABSENCE_TURN_OFF,
     CONF_BEEP,
     CONF_BOOST_MINUTES,
     CONF_COOL,
@@ -38,10 +40,13 @@ from .const import (
     CONF_INDOOR,
     CONF_LOCK,
     CONF_MIDEA,
+    CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
     CONF_PAUSE_ENABLED,
     CONF_PAUSE_END,
     CONF_PAUSE_START,
+    CONF_PRESENCE_ACTION,
+    CONF_PRESENCE_ENTITY,
     CONF_WINDOW_CLOSE_SECONDS,
     CONF_WINDOW_OPEN_SECONDS,
     CONF_WINDOWS,
@@ -69,8 +74,7 @@ _PRESET_SECTIONS = dict(zip(THERMAL_MODES, (CONF_HEAT, CONF_COOL), strict=True))
 _WINDOW_SENSORS = EntitySelector(
     EntitySelectorConfig(filter={"domain": "binary_sensor"}, multiple=True)
 )
-_CONTROLS_SECTION = "device_controls"
-_PAUSE_SECTION = "daily_pause"
+_PRESENCE_DOMAINS = ("switch", "input_boolean", "binary_sensor")
 
 
 class PortaSplitConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -167,188 +171,101 @@ def _stable_reference(registry: er.EntityRegistry, reference: str) -> str:
     return entity.id if entity else reference
 
 
+def _number(low: float, high: float, unit: str, step: float = 1) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=low,
+            max=high,
+            step=step,
+            unit_of_measurement=unit,
+            mode=NumberSelectorMode.BOX,
+        )
+    )
+
+
 class PortaSplitOptionsFlow(OptionsFlowWithReload):
-    """Configure sensor sources, presets, correction and Midea's beep."""
+    """Edit one category of options without replacing the others."""
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Edit temperatures in Celsius and the driver's beep option."""
-        midea = Midea(self.hass, self.config_entry)
-        registry = midea.registry
-        driver = midea.driver_entry
-        driver_has_beep = driver is not None and MIDEA_BEEP_OPTION in driver.options
-
-        errors: dict[str, str] = {}
-        if user_input is not None:
-            options = user_input.copy()
-            for key in (_CONTROLS_SECTION, _PAUSE_SECTION):
-                options.update(options.pop(key, {}))
-            for key in (CONF_PAUSE_START, CONF_PAUSE_END):
-                if key in options:
-                    options[key] = (
-                        cv.time(options[key])
-                        .replace(tzinfo=None, microsecond=0)
-                        .isoformat()
-                    )
-            if (
-                options.get(CONF_PAUSE_ENABLED)
-                and options[CONF_PAUSE_START] == options[CONF_PAUSE_END]
-            ):
-                errors["base"] = "pause_same_time"
-            else:
-                options.update(_sensor_references(registry, options))
-                if CONF_WINDOWS in options:
-                    options[CONF_WINDOWS] = sorted(
-                        {
-                            _stable_reference(registry, reference)
-                            for reference in options[CONF_WINDOWS]
-                        }
-                    )
-                beep = options.pop(CONF_BEEP, None)
-                if (
-                    driver_has_beep
-                    and beep is not None
-                    and beep != driver.options[MIDEA_BEEP_OPTION]
-                ):
-                    self.hass.config_entries.async_update_entry(
-                        driver, options={**driver.options, MIDEA_BEEP_OPTION: beep}
-                    )
-                    self.hass.config_entries.async_schedule_reload(driver.entry_id)
-                return self.async_create_entry(title="", data=options)
-
-        low, high = midea.limits
-        temperature = NumberSelector(
-            NumberSelectorConfig(
-                min=low,
-                max=high,
-                step=TEMP_STEP,
-                unit_of_measurement="°C",
-                mode=NumberSelectorMode.BOX,
-            )
-        )
-        fields = {
-            **_SENSORS,
-            vol.Optional(
-                CONF_BOOST_MINUTES, default=DEFAULT_BOOST_MINUTES
-            ): NumberSelector(
-                NumberSelectorConfig(
-                    min=1,
-                    max=180,
-                    step=1,
-                    unit_of_measurement="min",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Optional(CONF_WINDOWS): _WINDOW_SENSORS,
-            vol.Optional(
-                CONF_WINDOW_OPEN_SECONDS, default=DEFAULT_WINDOW_OPEN_SECONDS
-            ): NumberSelector(
-                NumberSelectorConfig(
-                    min=0,
-                    max=1800,
-                    step=1,
-                    unit_of_measurement="s",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Optional(
-                CONF_WINDOW_CLOSE_SECONDS, default=DEFAULT_WINDOW_CLOSE_SECONDS
-            ): NumberSelector(
-                NumberSelectorConfig(
-                    min=0,
-                    max=1800,
-                    step=1,
-                    unit_of_measurement="s",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-            vol.Required(CONF_CORRECTION): NumberSelector(
-                NumberSelectorConfig(
-                    min=0,
-                    max=4,
-                    step=TEMP_STEP,
-                    unit_of_measurement="°C",
-                    mode=NumberSelectorMode.BOX,
-                )
-            ),
-        }
-        stored = self.config_entry.options
-        pause_suggestions = {
-            CONF_PAUSE_ENABLED: stored.get(CONF_PAUSE_ENABLED, False),
-            CONF_PAUSE_START: stored.get(CONF_PAUSE_START, DEFAULT_PAUSE_START),
-            CONF_PAUSE_END: stored.get(CONF_PAUSE_END, DEFAULT_PAUSE_END),
-        }
-        control_suggestions = {
-            CONF_LOCK: stored.get(CONF_LOCK, False),
-            CONF_DISPLAY: stored.get(CONF_DISPLAY, DISPLAY_FOLLOW),
-        }
-        fields[vol.Optional(_CONTROLS_SECTION)] = section(
-            self.add_suggested_values_to_schema(
-                vol.Schema(
-                    {
-                        vol.Required(CONF_LOCK, default=False): BooleanSelector(),
-                        vol.Required(
-                            CONF_DISPLAY, default=DISPLAY_FOLLOW
-                        ): SelectSelector(
-                            SelectSelectorConfig(
-                                options=[DISPLAY_FOLLOW, "on", "off"],
-                                translation_key="display_mode",
-                            )
-                        ),
-                    }
-                ),
-                control_suggestions | (user_input or {}).get(_CONTROLS_SECTION, {}),
-            ),
-            {"collapsed": False},
-        )
-        fields[vol.Optional(_PAUSE_SECTION)] = section(
-            self.add_suggested_values_to_schema(
-                vol.Schema(
-                    {
-                        vol.Required(
-                            CONF_PAUSE_ENABLED, default=False
-                        ): BooleanSelector(),
-                        vol.Required(
-                            CONF_PAUSE_START, default=DEFAULT_PAUSE_START
-                        ): TimeSelector(),
-                        vol.Required(
-                            CONF_PAUSE_END, default=DEFAULT_PAUSE_END
-                        ): TimeSelector(),
-                    }
-                ),
-                pause_suggestions | (user_input or {}).get(_PAUSE_SECTION, {}),
-            ),
-            {"collapsed": True},
-        )
-        suggested: dict[str, Any] = {
-            CONF_CORRECTION: stored.get(CONF_CORRECTION, DEFAULT_CORRECTION),
-            CONF_BOOST_MINUTES: stored.get(CONF_BOOST_MINUTES, DEFAULT_BOOST_MINUTES),
-            CONF_WINDOW_OPEN_SECONDS: stored.get(
-                CONF_WINDOW_OPEN_SECONDS, DEFAULT_WINDOW_OPEN_SECONDS
-            ),
-            CONF_WINDOW_CLOSE_SECONDS: stored.get(
-                CONF_WINDOW_CLOSE_SECONDS, DEFAULT_WINDOW_CLOSE_SECONDS
-            ),
-            CONF_WINDOWS: [
-                entity_id
-                for reference in stored.get(CONF_WINDOWS, ())
-                if (entity_id := midea.resolve_entity_id(reference))
+    async def async_step_init(self, _user_input=None) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="init",
+            menu_options=[
+                "sensors",
+                "presets",
+                "device_controls",
+                "daily_pause",
+                "windows",
+                "presence",
             ],
-        }
-        for key in (CONF_INDOOR, CONF_OUTDOOR):
-            if reference := stored.get(key):
-                if entity := registry.async_get(reference):
-                    suggested[key] = entity.entity_id
-                elif reference.startswith("sensor."):
-                    suggested[key] = reference
+        )
 
+    def _save(
+        self, updates: dict[str, Any], *, remove: tuple[str, ...] = ()
+    ) -> ConfigFlowResult:
+        options = dict(self.config_entry.options)
+        for key in remove:
+            options.pop(key, None)
+        return self.async_create_entry(title="", data=options | updates)
+
+    def _form(
+        self,
+        step_id: str,
+        fields: dict,
+        suggested: dict[str, Any] | None = None,
+        *,
+        errors: dict[str, str] | None = None,
+    ) -> ConfigFlowResult:
+        return self.async_show_form(
+            step_id=step_id,
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields),
+                dict(self.config_entry.options) | (suggested or {}),
+            ),
+            errors=errors,
+        )
+
+    async def async_step_sensors(self, user_input=None) -> ConfigFlowResult:
+        """Edit the temperature sources and the correction limit."""
+        midea = Midea(self.hass, self.config_entry)
+        keys = (CONF_INDOOR, CONF_OUTDOOR)
+        if user_input is not None:
+            return self._save(
+                _sensor_references(midea.registry, user_input)
+                | {CONF_CORRECTION: user_input[CONF_CORRECTION]},
+                remove=keys,
+            )
+        return self._form(
+            "sensors",
+            {
+                **_SENSORS,
+                vol.Required(CONF_CORRECTION, default=DEFAULT_CORRECTION): _number(
+                    0, 4, "°C", TEMP_STEP
+                ),
+            },
+            {
+                key: midea.resolve_entity_id(reference)
+                if (reference := midea.options.get(key))
+                else None
+                for key in keys
+            },
+        )
+
+    async def async_step_presets(self, user_input=None) -> ConfigFlowResult:
+        """Edit the heating and cooling profiles and the Night and Boost options."""
+        if user_input is not None:
+            return self._save(user_input)
+        midea = Midea(self.hass, self.config_entry)
+        low, high = midea.limits
+        fields = {}
         for mode, key in _PRESET_SECTIONS.items():
-            defaults = DEFAULT_PRESETS[mode] | stored.get(key, {})
+            defaults = DEFAULT_PRESETS[mode] | midea.options.get(key, {})
             fields[vol.Required(key)] = section(
                 self.add_suggested_values_to_schema(
                     vol.Schema(
-                        {vol.Required(preset): temperature for preset in defaults}
+                        {
+                            vol.Required(preset): _number(low, high, "°C", TEMP_STEP)
+                            for preset in DEFAULT_PRESETS[mode]
+                        }
                     ),
                     {
                         preset: min(high, max(low, value))
@@ -357,14 +274,152 @@ class PortaSplitOptionsFlow(OptionsFlowWithReload):
                 ),
                 {"collapsed": False},
             )
-        if driver_has_beep:
+        fields[vol.Required(CONF_BOOST_MINUTES, default=DEFAULT_BOOST_MINUTES)] = (
+            _number(1, 180, "min")
+        )
+        fields[vol.Required(CONF_NIGHT_SILENT, default=False)] = BooleanSelector()
+        return self._form("presets", fields)
+
+    async def async_step_device_controls(self, user_input=None) -> ConfigFlowResult:
+        """Edit command priority, display and sound."""
+        driver = Midea(self.hass, self.config_entry).driver_entry
+        beep_supported = driver is not None and MIDEA_BEEP_OPTION in driver.options
+        if user_input is not None:
+            options = user_input.copy()
+            beep = options.pop(CONF_BEEP, None)
+            if (
+                beep_supported
+                and beep is not None
+                and beep != driver.options[MIDEA_BEEP_OPTION]
+            ):
+                self.hass.config_entries.async_update_entry(
+                    driver, options={**driver.options, MIDEA_BEEP_OPTION: beep}
+                )
+                self.hass.config_entries.async_schedule_reload(driver.entry_id)
+            return self._save(options)
+
+        fields = {
+            vol.Required(CONF_LOCK, default=False): BooleanSelector(),
+            vol.Required(CONF_DISPLAY, default=DISPLAY_FOLLOW): SelectSelector(
+                SelectSelectorConfig(
+                    options=[DISPLAY_FOLLOW, "on", "off"],
+                    translation_key="display_mode",
+                )
+            ),
+        }
+        suggested = {}
+        if beep_supported:
             fields[vol.Optional(CONF_BEEP)] = BooleanSelector()
             suggested[CONF_BEEP] = driver.options[MIDEA_BEEP_OPTION]
+        return self._form("device_controls", fields, suggested)
 
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(fields), suggested | (user_input or {})
-            ),
+    async def async_step_daily_pause(self, user_input=None) -> ConfigFlowResult:
+        """Edit the daily pause without touching window and presence settings."""
+        errors = {}
+        if user_input is not None:
+            user_input = user_input.copy()
+            for key in (CONF_PAUSE_START, CONF_PAUSE_END):
+                user_input[key] = (
+                    cv.time(user_input[key])
+                    .replace(
+                        tzinfo=None,
+                        microsecond=0,
+                    )
+                    .isoformat()
+                )
+            if (
+                user_input[CONF_PAUSE_ENABLED]
+                and user_input[CONF_PAUSE_START] == user_input[CONF_PAUSE_END]
+            ):
+                errors["base"] = "pause_same_time"
+            else:
+                return self._save(user_input)
+        return self._form(
+            "daily_pause",
+            {
+                vol.Required(CONF_PAUSE_ENABLED, default=False): BooleanSelector(),
+                vol.Required(
+                    CONF_PAUSE_START, default=DEFAULT_PAUSE_START
+                ): TimeSelector(),
+                vol.Required(CONF_PAUSE_END, default=DEFAULT_PAUSE_END): TimeSelector(),
+            },
+            user_input,
+            errors=errors,
+        )
+
+    async def async_step_windows(self, user_input=None) -> ConfigFlowResult:
+        """Edit window contacts and delays."""
+        midea = Midea(self.hass, self.config_entry)
+        if user_input is not None:
+            return self._save(
+                user_input
+                | {
+                    CONF_WINDOWS: sorted(
+                        {
+                            _stable_reference(midea.registry, reference)
+                            for reference in user_input.get(CONF_WINDOWS, ())
+                        }
+                    ),
+                },
+            )
+        return self._form(
+            "windows",
+            {
+                vol.Optional(CONF_WINDOWS): _WINDOW_SENSORS,
+                vol.Required(
+                    CONF_WINDOW_OPEN_SECONDS, default=DEFAULT_WINDOW_OPEN_SECONDS
+                ): _number(0, 1800, "s"),
+                vol.Required(
+                    CONF_WINDOW_CLOSE_SECONDS, default=DEFAULT_WINDOW_CLOSE_SECONDS
+                ): _number(0, 1800, "s"),
+            },
+            {
+                CONF_WINDOWS: [
+                    entity_id
+                    for reference in midea.window_references
+                    if (entity_id := midea.resolve_entity_id(reference))
+                ],
+            },
+        )
+
+    async def async_step_presence(self, user_input=None) -> ConfigFlowResult:
+        """Choose a presence signal and what to do while it is off."""
+        midea = Midea(self.hass, self.config_entry)
+        selected = (
+            midea.resolve_entity_id(midea.presence_reference)
+            if midea.presence_reference
+            else None
+        )
+        errors = {}
+        if user_input is not None:
+            selected = user_input.get(CONF_PRESENCE_ENTITY)
+            registered = midea.registry.async_get(selected) if selected else None
+            if selected and (
+                selected.partition(".")[0] not in _PRESENCE_DOMAINS
+                or (registered and registered.platform in (DOMAIN, MIDEA_DOMAIN))
+            ):
+                errors[CONF_PRESENCE_ENTITY] = "invalid_presence_entity"
+            else:
+                updates = {CONF_PRESENCE_ACTION: user_input[CONF_PRESENCE_ACTION]}
+                if selected:
+                    updates[CONF_PRESENCE_ENTITY] = _stable_reference(
+                        midea.registry, selected
+                    )
+                return self._save(updates, remove=(CONF_PRESENCE_ENTITY,))
+        return self._form(
+            "presence",
+            {
+                vol.Optional(CONF_PRESENCE_ENTITY): EntitySelector(
+                    EntitySelectorConfig(filter={"domain": list(_PRESENCE_DOMAINS)})
+                ),
+                vol.Required(
+                    CONF_PRESENCE_ACTION, default=ABSENCE_TURN_OFF
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=list(ABSENCE_ACTIONS), translation_key="presence_action"
+                    )
+                ),
+            },
+            dict(user_input or {}) | {CONF_PRESENCE_ENTITY: selected},
             errors=errors,
         )

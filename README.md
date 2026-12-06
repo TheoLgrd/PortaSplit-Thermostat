@@ -16,7 +16,17 @@ Pour une installation depuis le Marketplace, ouvrez **Paramètres → Marketplac
 
 ## Page de l’intégration
 
-Ouvrez **Paramètres → Appareils et services → Intégrations → PortaSplit Thermostat**. Les PortaSplit configurées sont regroupées sur cette page. Pour un appareil, cliquez sur **Configurer** pour retrouver les sondes, les préréglages chaud et froid, les commandes de l’appareil, la pause quotidienne et les options de fenêtre.
+Ouvrez **Paramètres → Appareils et services → Intégrations → PortaSplit Thermostat**, puis cliquez sur **Configurer** pour l’appareil voulu. Chaque page enregistre sa propre catégorie.
+
+```text
+Configurer
+├── Sondes et régulation
+├── Préréglages et Boost · Chaud, Froid, silence avec Nuit
+├── Commandes Midea · Priorité, afficheur, bip
+├── Pause quotidienne
+├── Fenêtres
+└── Présence · Interrupteur et action en cas d’absence
+```
 
 ## Sondes et régulation
 
@@ -32,7 +42,7 @@ Ouvrez **Paramètres → Appareils et services → Intégrations → PortaSplit 
 
 ## Préréglages
 
-Ouvrez **Configurer** sur la carte de l’intégration pour modifier les consignes en °C. Les valeurs sont distinctes pour le chauffage et la climatisation.
+Ouvrez **Configurer → Préréglages et Boost** pour modifier les consignes en °C. Les valeurs sont distinctes pour le chauffage et la climatisation.
 
 | Préréglage | Identifiant HA | Chauffage | Climatisation |
 |---|---|---:|---:|
@@ -46,9 +56,13 @@ Un changement de mode utilise la valeur chaude ou froide du même préréglage. 
 
 ### Boost temporisé
 
-Sélectionnez **Boost** depuis la tuile ou avec `climate.set_preset_mode`. Le compte à rebours commence à la sélection et dure **30 minutes** par défaut. Réglez la durée de 1 à 180 minutes dans **Configurer → Durée du Boost**. À l’expiration, le thermostat retrouve le préréglage ou la consigne manuelle précédente. Sélectionner Boost à nouveau relance le compte à rebours. Choisir un autre préréglage ou modifier la consigne met fin au Boost.
+Sélectionnez **Boost** depuis la tuile ou avec `climate.set_preset_mode`. Le compte à rebours commence à la sélection et dure **30 minutes** par défaut. Réglez la durée de 1 à 180 minutes dans **Préréglages et Boost → Durée du Boost**. À l’expiration, le thermostat retrouve le préréglage ou la consigne manuelle précédente. Sélectionner Boost à nouveau relance le compte à rebours. Choisir un autre préréglage ou modifier la consigne met fin au Boost.
 
 L’échéance `boost_until` est accessible dans les attributs du thermostat pendant le Boost. Elle est conservée au redémarrage. Le compte à rebours continue pendant l’arrêt et les pauses.
+
+### Nuit silencieuse
+
+Dans **Préréglages et Boost**, activez **Activer le silence extérieur avec Nuit**. Lorsque le préréglage Nuit est actif et que la Midea fonctionne, le thermostat active le mode silencieux de l’unité extérieure (`out_silent`). Il le coupe en quittant Nuit s’il l’avait lui-même activé. Si la Midea est à l’arrêt à ce moment-là, la commande attend le prochain démarrage. La fonction est facultative et dépend de l’interrupteur **Mode silencieux extérieur** de Midea Smart AC. [Fonctions Midea Smart AC](https://github.com/mill1000/midea-ac-py#device-0xac-features)
 
 ### Pause quotidienne
 
@@ -58,17 +72,25 @@ La Midea s’arrête au début de la plage et reprend son mode précédent à la
 
 ### Pause fenêtre facultative
 
-Dans **Configurer → Capteurs d’ouverture des fenêtres**, sélectionnez un ou plusieurs capteurs binaires de contact. Laissez ce champ vide pour désactiver la fonction. Un contact doit signaler `on` à l’ouverture et `off` à la fermeture. [Documentation des capteurs binaires Home Assistant](https://www.home-assistant.io/integrations/binary_sensor/)
+Dans **Configurer → Fenêtres**, sélectionnez un ou plusieurs capteurs binaires de contact. Laissez ce champ vide pour désactiver la fonction. Un contact doit signaler `on` à l’ouverture et `off` à la fermeture. [Documentation des capteurs binaires Home Assistant](https://www.home-assistant.io/integrations/binary_sensor/)
 
 - Par défaut, après **2 minutes** avec au moins une fenêtre ouverte, le thermostat met la Midea à l’arrêt si elle est en chauffage, climatisation ou Auto. Il reprend le mode mémorisé après **3 minutes** avec toutes les fenêtres fermées. Ces deux délais sont réglables dans **Configurer**.
 - Tant que la fermeture de chaque fenêtre reste à confirmer, une pause en cours est maintenue. Un ordre de chauffe ou de climatisation donné pendant la pause est mis en attente. L’action **Éteindre** sur le thermostat annule la reprise. Retirer les capteurs pendant une pause laisse la Midea à l’arrêt.
 - L’attribut `window_paused` indique si l’appareil est à l’arrêt avec un mode en attente. Le thermostat affiche ce mode dans `window_resume_mode`.
 
+### Présence facultative
+
+Dans **Configurer → Présence**, choisissez un interrupteur, un auxiliaire Interrupteur (`input_boolean`) ou un capteur binaire. L’état **activé** indique la présence. Laissez le champ vide pour désactiver la fonction.
+
+- **Éteindre la Midea** arrête l’appareil pendant l’absence. Quand le signal repasse à **activé**, le thermostat reprend le mode qu’il avait interrompu. Si la Midea était déjà arrêtée, elle reste arrêtée. Un arrêt demandé depuis le thermostat annule la reprise. La pause quotidienne et la pause fenêtre s’appliquent aussi au retour.
+- **Préréglage Absent, Éco, Confort ou Nuit** applique temporairement les consignes du profil sélectionné. Quand la présence revient, le thermostat retrouve le préréglage ou la consigne manuelle précédente. Cette action laisse l’appareil à l’arrêt s’il était déjà arrêté.
+- Si le signal devient indisponible pendant l’absence, le thermostat attend une présence confirmée avant de reprendre.
+
 ## Tableau de bord
 
 Ajoutez une carte **Tuile** avec l’entité `climate` de **PortaSplit Thermostat**. Activez les fonctions **Température cible**, **Modes CVC**, **Préréglages** et **Oscillation** selon les capacités exposées. Le thermostat permet de choisir **Chauffage**, **Climatisation** et **Arrêt**. **Auto**, **Déshumidification** et **Ventilation** apparaissent si Midea Smart AC les expose et sont gérés directement par l’appareil.
 
-Pour l’**affichage**, ajoutez à côté de la tuile l’interrupteur **Affichage** du périphérique Midea Smart AC, si disponible. Pour le **son**, ouvrez **Configurer → Bip de confirmation Midea** sur PortaSplit Thermostat. Le réglage est disponible lorsque le pilote expose cette option. Il recharge Midea Smart AC et prend effet à la prochaine commande climat.
+Pour l’**affichage**, ajoutez à côté de la tuile l’interrupteur **Affichage** du périphérique Midea Smart AC, si disponible. Pour le **son**, ouvrez **Configurer → Commandes Midea → Bip de confirmation Midea** sur PortaSplit Thermostat. Le réglage est disponible lorsque le pilote expose cette option. Il recharge Midea Smart AC et prend effet à la prochaine commande climat.
 
 L’interrupteur **iECO** de PortaSplit Thermostat est disponible en mode **Climatisation** si l’appareil annonce cette fonction. Une fois désactivé, la consigne de pièce est reprise lors du prochain ajustement. Les modes d’oscillation sont ceux annoncés par l’appareil.
 
