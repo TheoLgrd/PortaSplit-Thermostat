@@ -1,0 +1,204 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up the PortaSplit",
+        "description": "Select the climate entity created by Midea Smart AC. Both sensors are optional. If omitted, the integration uses the Midea readings when available. For better results, use a separate room sensor away from the airflow and a shaded outdoor sensor.",
+        "data": {
+          "name": "Thermostat name",
+          "midea": "Midea Smart AC climate entity",
+          "indoor_sensor": "Separate indoor sensor",
+          "outdoor_sensor": "Separate outdoor sensor"
+        }
+      }
+    },
+    "error": {
+      "invalid_midea": "Select a climate entity provided by Midea Smart AC.",
+      "midea_not_ready": "Check that the Midea is connected and supports heating or cooling."
+    },
+    "abort": {
+      "already_configured": "A thermostat is already linked to this appliance.",
+      "midea_not_configured": "Install Midea Smart AC and set up your PortaSplit there before adding this thermostat."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Thermostat settings",
+        "description": "Set temperatures in °C. Enable Home Assistant priority and the daily pause in their respective sections. To pause for open windows, select at least one contact sensor.",
+        "data": {
+          "indoor_sensor": "Separate indoor sensor",
+          "outdoor_sensor": "Separate outdoor sensor",
+          "max_correction": "Maximum setpoint correction",
+          "boost_minutes": "Boost duration",
+          "window_sensors": "Window contact sensors",
+          "window_open_seconds": "Delay after a window opens",
+          "window_close_seconds": "Delay after all windows close",
+          "beep": "Midea confirmation beep"
+        },
+        "data_description": {
+          "indoor_sensor": "Leave blank to use the Midea indoor reading.",
+          "outdoor_sensor": "Leave blank to use the Midea outdoor sensor, if available.",
+          "max_correction": "Limits the correction based on the difference between the two indoor readings. Use zero to send the setpoint directly.",
+          "boost_minutes": "When the timer ends, the thermostat returns to the setting used before Boost.",
+          "window_sensors": "Optional. Leave empty to disable window pause. Any open window triggers a pause after the set delay.",
+          "window_open_seconds": "How long at least one window must stay open before the thermostat pauses.",
+          "window_close_seconds": "How long all windows must stay closed before the thermostat resumes.",
+          "beep": "Changing this setting reloads Midea Smart AC. The appliance applies it with the next climate command."
+        },
+        "sections": {
+          "device_controls": {
+            "name": "Appliance controls",
+            "description": "Home Assistant priority and the display can be set independently.",
+            "data": {
+              "lock_controls": "Give Home Assistant priority",
+              "display_mode": "Midea display"
+            },
+            "data_description": {
+              "lock_controls": "After a direct change on the Midea, the thermostat restores the mode, power state, and setpoint chosen in Home Assistant.",
+              "display_mode": "Applies when the Midea is running and exposes a display switch in Midea Smart AC."
+            }
+          },
+          "daily_pause": {
+            "name": "Daily pause",
+            "description": "The time range uses Home Assistant's time zone and can cross midnight.",
+            "data": {
+              "pause_enabled": "Enable daily pause",
+              "pause_start": "Pause start",
+              "pause_end": "Pause end"
+            },
+            "data_description": {
+              "pause_enabled": "The Midea turns off at the start of the time range. If it was running, it resumes its previous mode at the end unless you turn it off from the thermostat.",
+              "pause_start": "Home Assistant local time to turn off the appliance.",
+              "pause_end": "Local time to restore the previous mode, subject to window pause or a manual stop."
+            }
+          },
+          "heat_presets": {
+            "name": "Heating setpoints",
+            "data": {
+              "away": "Away",
+              "eco": "Eco",
+              "comfort": "Comfort",
+              "boost": "Boost",
+              "sleep": "Night"
+            }
+          },
+          "cool_presets": {
+            "name": "Cooling setpoints",
+            "data": {
+              "away": "Away",
+              "eco": "Eco",
+              "comfort": "Comfort",
+              "boost": "Boost",
+              "sleep": "Night"
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "pause_same_time": "The pause start and end must be different."
+    }
+  },
+  "selector": {
+    "display_mode": {
+      "options": {
+        "follow": "Leave under appliance control",
+        "on": "On",
+        "off": "Off"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "boost_until": {
+            "name": "Boost end"
+          },
+          "window_open": {
+            "name": "Window status",
+            "state": {
+              "true": "At least one window is open",
+              "false": "All windows are closed"
+            }
+          },
+          "window_paused": {
+            "name": "Window pause active",
+            "state": {
+              "true": "Yes",
+              "false": "No"
+            }
+          },
+          "window_resume_mode": {
+            "name": "Mode to resume after windows close",
+            "state": {
+              "auto": "Auto",
+              "cool": "Cooling",
+              "heat": "Heating"
+            }
+          },
+          "requested_hvac_mode": {
+            "name": "Mode requested by the thermostat",
+            "state": {
+              "auto": "Auto",
+              "cool": "Cooling",
+              "dry": "Dehumidification",
+              "fan_only": "Fan only",
+              "heat": "Heating",
+              "off": "Off"
+            }
+          },
+          "scheduled_pause_active": {
+            "name": "Daily pause in progress",
+            "state": {
+              "true": "Yes",
+              "false": "No"
+            }
+          },
+          "scheduled_resume_mode": {
+            "name": "Mode to resume after the daily pause",
+            "state": {
+              "auto": "Auto",
+              "cool": "Cooling",
+              "dry": "Dehumidification",
+              "fan_only": "Fan only",
+              "heat": "Heating"
+            }
+          },
+          "indoor_sensor_in_use": {
+            "name": "Indoor temperature source"
+          },
+          "midea_entity": {
+            "name": "Midea Smart AC entity"
+          },
+          "midea_target_temperature_c": {
+            "name": "Midea setpoint (°C)"
+          },
+          "outdoor_temperature_c": {
+            "name": "Outdoor temperature (°C)"
+          }
+        }
+      }
+    },
+    "switch": {
+      "ieco": {
+        "name": "iECO"
+      }
+    }
+  },
+  "exceptions": {
+    "midea_not_configured": {
+      "message": "Configure and enable the PortaSplit in Midea Smart AC to load this thermostat."
+    },
+    "midea_unavailable": {
+      "message": "The PortaSplit is unavailable in Midea Smart AC."
+    },
+    "unsupported_mode": {
+      "message": "This mode is unavailable on the selected Midea."
+    },
+    "ieco_unavailable": {
+      "message": "iECO is only available in cooling mode when the Midea exposes it."
+    }
+  }
+}

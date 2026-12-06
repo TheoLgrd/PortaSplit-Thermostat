@@ -1,0 +1,204 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Configurer la PortaSplit",
+        "description": "Sélectionnez l’entité climat créée par Midea Smart AC. Les deux sondes sont facultatives. En leur absence, l’intégration utilise les mesures de la Midea lorsqu’elles sont disponibles. Préférez une sonde indépendante dans la pièce, à l’écart du souffle de l’appareil, et une sonde extérieure placée à l’ombre.",
+        "data": {
+          "name": "Nom du thermostat",
+          "midea": "Climatiseur Midea Smart AC",
+          "indoor_sensor": "Sonde intérieure indépendante",
+          "outdoor_sensor": "Sonde extérieure indépendante"
+        }
+      }
+    },
+    "error": {
+      "invalid_midea": "Sélectionnez une entité climat fournie par Midea Smart AC.",
+      "midea_not_ready": "Vérifiez que la Midea est connectée et qu’elle expose le chauffage ou la climatisation."
+    },
+    "abort": {
+      "already_configured": "Un thermostat est déjà associé à cet appareil.",
+      "midea_not_configured": "Installez Midea Smart AC et configurez-y la PortaSplit avant d’ajouter ce thermostat."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Réglages du thermostat",
+        "description": "Réglez les consignes en °C. La priorité à Home Assistant et la pause quotidienne s’activent dans leurs sections respectives. Pour la pause fenêtre, sélectionnez au moins un capteur d’ouverture.",
+        "data": {
+          "indoor_sensor": "Sonde intérieure indépendante",
+          "outdoor_sensor": "Sonde extérieure indépendante",
+          "max_correction": "Correction maximale de la consigne",
+          "boost_minutes": "Durée du Boost",
+          "window_sensors": "Capteurs d’ouverture des fenêtres",
+          "window_open_seconds": "Délai de pause après ouverture",
+          "window_close_seconds": "Délai de reprise après fermeture",
+          "beep": "Bip de confirmation Midea"
+        },
+        "data_description": {
+          "indoor_sensor": "Laissez vide pour utiliser la température intérieure mesurée par la Midea.",
+          "outdoor_sensor": "Laissez vide pour utiliser la sonde extérieure de la Midea, si disponible.",
+          "max_correction": "Limite la correction liée à l’écart entre les deux mesures intérieures. Choisissez 0 pour transmettre la consigne directement.",
+          "boost_minutes": "À expiration, le thermostat reprend le réglage qui précédait le Boost.",
+          "window_sensors": "Facultatif. Laissez vide pour désactiver la pause fenêtre. Une seule fenêtre ouverte déclenche la pause après le délai choisi.",
+          "window_open_seconds": "Temps pendant lequel au moins une fenêtre doit rester ouverte avant la pause.",
+          "window_close_seconds": "Temps pendant lequel toutes les fenêtres doivent rester fermées avant la reprise.",
+          "beep": "Modifier ce réglage recharge Midea Smart AC. L’appareil applique le réglage à la prochaine commande climat."
+        },
+        "sections": {
+          "device_controls": {
+            "name": "Commandes de l’appareil",
+            "description": "La priorité et l’affichage peuvent être réglés indépendamment.",
+            "data": {
+              "lock_controls": "Donner la priorité à Home Assistant",
+              "display_mode": "Affichage de la Midea"
+            },
+            "data_description": {
+              "lock_controls": "Après une commande directe sur la Midea, le thermostat rétablit le mode, l’état de marche ou d’arrêt et la consigne choisis dans Home Assistant.",
+              "display_mode": "Ce réglage s’applique quand la Midea fonctionne et expose un interrupteur d’affichage dans Midea Smart AC."
+            }
+          },
+          "daily_pause": {
+            "name": "Pause quotidienne",
+            "description": "La plage suit le fuseau horaire de Home Assistant et peut traverser minuit.",
+            "data": {
+              "pause_enabled": "Activer la pause quotidienne",
+              "pause_start": "Début de la pause",
+              "pause_end": "Fin de la pause"
+            },
+            "data_description": {
+              "pause_enabled": "La Midea s’arrête au début de la plage. Si elle fonctionnait, elle reprend son mode précédent à la fin, sauf si vous l’arrêtez depuis le thermostat.",
+              "pause_start": "Heure locale de Home Assistant à laquelle l’appareil s’arrête.",
+              "pause_end": "Heure locale à laquelle le mode précédent reprend, sous réserve de la pause fenêtre ou d’un arrêt manuel."
+            }
+          },
+          "heat_presets": {
+            "name": "Consignes en chauffage",
+            "data": {
+              "away": "Absent",
+              "eco": "Éco",
+              "comfort": "Confort",
+              "boost": "Boost",
+              "sleep": "Nuit"
+            }
+          },
+          "cool_presets": {
+            "name": "Consignes en climatisation",
+            "data": {
+              "away": "Absent",
+              "eco": "Éco",
+              "comfort": "Confort",
+              "boost": "Boost",
+              "sleep": "Nuit"
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "pause_same_time": "Le début et la fin de la pause doivent être à des heures différentes."
+    }
+  },
+  "selector": {
+    "display_mode": {
+      "options": {
+        "follow": "Laisser l’appareil gérer l’affichage",
+        "on": "Allumé",
+        "off": "Éteint"
+      }
+    }
+  },
+  "entity": {
+    "climate": {
+      "thermostat": {
+        "state_attributes": {
+          "boost_until": {
+            "name": "Fin du Boost"
+          },
+          "window_open": {
+            "name": "État des fenêtres",
+            "state": {
+              "true": "Au moins une fenêtre ouverte",
+              "false": "Toutes les fenêtres fermées"
+            }
+          },
+          "window_paused": {
+            "name": "Pause fenêtre active",
+            "state": {
+              "true": "Oui",
+              "false": "Non"
+            }
+          },
+          "window_resume_mode": {
+            "name": "Mode à reprendre après fermeture",
+            "state": {
+              "auto": "Auto",
+              "cool": "Climatisation",
+              "heat": "Chauffage"
+            }
+          },
+          "requested_hvac_mode": {
+            "name": "Mode demandé par le thermostat",
+            "state": {
+              "auto": "Auto",
+              "cool": "Climatisation",
+              "dry": "Déshumidification",
+              "fan_only": "Ventilation",
+              "heat": "Chauffage",
+              "off": "Arrêt"
+            }
+          },
+          "scheduled_pause_active": {
+            "name": "Pause quotidienne en cours",
+            "state": {
+              "true": "Oui",
+              "false": "Non"
+            }
+          },
+          "scheduled_resume_mode": {
+            "name": "Mode à reprendre après la pause quotidienne",
+            "state": {
+              "auto": "Auto",
+              "cool": "Climatisation",
+              "dry": "Déshumidification",
+              "fan_only": "Ventilation",
+              "heat": "Chauffage"
+            }
+          },
+          "indoor_sensor_in_use": {
+            "name": "Source de la température intérieure"
+          },
+          "midea_entity": {
+            "name": "Entité Midea Smart AC"
+          },
+          "midea_target_temperature_c": {
+            "name": "Consigne de la Midea (°C)"
+          },
+          "outdoor_temperature_c": {
+            "name": "Température extérieure (°C)"
+          }
+        }
+      }
+    },
+    "switch": {
+      "ieco": {
+        "name": "iECO"
+      }
+    }
+  },
+  "exceptions": {
+    "midea_not_configured": {
+      "message": "Configurez et activez la PortaSplit dans Midea Smart AC pour charger ce thermostat."
+    },
+    "midea_unavailable": {
+      "message": "La PortaSplit est indisponible dans Midea Smart AC."
+    },
+    "unsupported_mode": {
+      "message": "Ce mode n’est pas disponible sur la Midea sélectionnée."
+    },
+    "ieco_unavailable": {
+      "message": "iECO est accessible uniquement en climatisation, si la Midea expose cette fonction."
+    }
+  }
+}

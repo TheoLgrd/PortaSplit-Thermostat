@@ -1,0 +1,13 @@
+{
+  "domain": "portasplit_thermostat",
+  "name": "PortaSplit Thermostat",
+  "categories": ["climate"],
+  "codeowners": ["@TheoLgrd"],
+  "config_flow": true,
+  "dependencies": ["climate", "midea_ac", "sensor", "switch"],
+  "documentation": "https://github.com/TheoLgrd/PortaSplit-Thermostat#readme",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/TheoLgrd/PortaSplit-Thermostat/issues",
+  "version": "0.3.1"
+}
