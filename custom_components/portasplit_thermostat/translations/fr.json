@@ -30,6 +30,7 @@
           "sensors": "Sondes et régulation",
           "presets": "Préréglages et Boost",
           "device_controls": "Commandes Midea",
+          "energy": "Énergie",
           "daily_pause": "Pause quotidienne",
           "windows": "Fenêtres",
           "presence": "Présence"
@@ -54,10 +55,12 @@
         "description": "Les consignes sont en °C. Le Boost rétablit le réglage précédent à son expiration.",
         "data": {
           "boost_minutes": "Durée du Boost",
+          "night_fan_mode": "Vitesse de ventilation à l’entrée de Nuit",
           "night_silent": "Activer le silence extérieur avec Nuit"
         },
         "data_description": {
           "boost_minutes": "À expiration, le thermostat reprend le réglage qui précédait le Boost.",
+          "night_fan_mode": "Applique la vitesse choisie à l’entrée de Nuit ou au démarrage sous Nuit. Vous pouvez ensuite la modifier pendant Nuit.",
           "night_silent": "La fonction utilise le mode silencieux de l’unité extérieure, s’il est exposé par Midea Smart AC. Le thermostat le coupe quand vous quittez Nuit s’il l’avait lui-même activé."
         },
         "sections": {
@@ -87,13 +90,27 @@
         "title": "Commandes Midea",
         "data": {
           "lock_controls": "Donner la priorité à Home Assistant",
+          "keep_swing": "Maintenir l’oscillation active",
+          "keep_ion": "Maintenir l’ionisation active",
           "display_mode": "Affichage de la Midea",
           "beep": "Bip de confirmation Midea"
         },
         "data_description": {
           "lock_controls": "Après une commande directe sur la Midea, le thermostat rétablit le mode, l’état de marche ou d’arrêt et la consigne choisis dans Home Assistant.",
+          "keep_swing": "Réactive l’oscillation si elle est coupée pendant que la Midea fonctionne. Le thermostat privilégie l’oscillation verticale si elle est disponible.",
+          "keep_ion": "Maintient la fonction Ion active pendant que la Midea fonctionne, si Midea Smart AC expose l’interrupteur Purificateur.",
           "display_mode": "Ce réglage s’applique quand la Midea fonctionne et expose un interrupteur d’affichage dans Midea Smart AC.",
           "beep": "Modifier ce réglage recharge Midea Smart AC. L’appareil applique le réglage à la prochaine commande climat."
+        }
+      },
+      "energy": {
+        "title": "Énergie",
+        "description": "Le suivi par préréglage utilise le capteur Puissance de Midea Smart AC. Activez ce capteur sur le périphérique Midea s’il est désactivé.",
+        "data": {
+          "energy_price": "Prix de l’électricité par kWh"
+        },
+        "data_description": {
+          "energy_price": "Facultatif. Le prix s’applique aux nouvelles mesures, dans la devise de Home Assistant."
         }
       },
       "daily_pause": {
@@ -143,6 +160,13 @@
     }
   },
   "selector": {
+    "night_fan_mode": {
+      "options": {
+        "follow": "Garder la vitesse actuelle",
+        "low": "Basse",
+        "silent": "Silencieuse"
+      }
+    },
     "display_mode": {
       "options": {
         "follow": "Laisser l’appareil gérer l’affichage",
@@ -226,6 +250,12 @@
           "midea_target_temperature_c": {
             "name": "Consigne de la Midea (°C)"
           },
+          "midea_current_temperature_c": {
+            "name": "Température interne de la Midea (°C)"
+          },
+          "applied_temperature_correction_c": {
+            "name": "Correction de consigne appliquée (°C)"
+          },
           "outdoor_temperature_c": {
             "name": "Température extérieure (°C)"
           },
@@ -252,6 +282,20 @@
           }
         }
       }
+    },
+    "sensor": {
+      "energy_none": { "name": "Énergie – Manuel" },
+      "energy_away": { "name": "Énergie – Absent" },
+      "energy_eco": { "name": "Énergie – Éco" },
+      "energy_comfort": { "name": "Énergie – Confort" },
+      "energy_boost": { "name": "Énergie – Boost" },
+      "energy_sleep": { "name": "Énergie – Nuit" },
+      "cost_none": { "name": "Coût – Manuel" },
+      "cost_away": { "name": "Coût – Absent" },
+      "cost_eco": { "name": "Coût – Éco" },
+      "cost_comfort": { "name": "Coût – Confort" },
+      "cost_boost": { "name": "Coût – Boost" },
+      "cost_sleep": { "name": "Coût – Nuit" }
     },
     "switch": {
       "ieco": {

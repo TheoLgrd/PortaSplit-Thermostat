@@ -3,7 +3,7 @@
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.components.climate import ATTR_HVAC_MODES
+from homeassistant.components.climate import ATTR_FAN_MODES, ATTR_HVAC_MODES
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -36,10 +36,14 @@ from .const import (
     CONF_COOL,
     CONF_CORRECTION,
     CONF_DISPLAY,
+    CONF_ENERGY_PRICE,
     CONF_HEAT,
     CONF_INDOOR,
+    CONF_KEEP_ION,
+    CONF_KEEP_SWING,
     CONF_LOCK,
     CONF_MIDEA,
+    CONF_NIGHT_FAN_MODE,
     CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
     CONF_PAUSE_ENABLED,
@@ -52,6 +56,7 @@ from .const import (
     CONF_WINDOWS,
     DEFAULT_BOOST_MINUTES,
     DEFAULT_CORRECTION,
+    DEFAULT_NIGHT_FAN_MODE,
     DEFAULT_PAUSE_END,
     DEFAULT_PAUSE_START,
     DEFAULT_PRESETS,
@@ -61,6 +66,7 @@ from .const import (
     DOMAIN,
     MIDEA_BEEP_OPTION,
     MIDEA_DOMAIN,
+    NIGHT_FAN_MODES,
     TEMP_STEP,
     THERMAL_MODES,
 )
@@ -193,6 +199,7 @@ class PortaSplitOptionsFlow(OptionsFlowWithReload):
                 "sensors",
                 "presets",
                 "device_controls",
+                "energy",
                 "daily_pause",
                 "windows",
                 "presence",
@@ -277,11 +284,26 @@ class PortaSplitOptionsFlow(OptionsFlowWithReload):
         fields[vol.Required(CONF_BOOST_MINUTES, default=DEFAULT_BOOST_MINUTES)] = (
             _number(1, 180, "min")
         )
+        fan_modes = midea.attrs.get(ATTR_FAN_MODES) or ()
+        selected_fan_mode = midea.options.get(CONF_NIGHT_FAN_MODE)
+        night_fan_modes = [
+            mode
+            for mode in NIGHT_FAN_MODES
+            if mode in fan_modes or mode == selected_fan_mode
+        ]
+        fields[vol.Required(CONF_NIGHT_FAN_MODE, default=DEFAULT_NIGHT_FAN_MODE)] = (
+            SelectSelector(
+                SelectSelectorConfig(
+                    options=[DEFAULT_NIGHT_FAN_MODE, *night_fan_modes],
+                    translation_key="night_fan_mode",
+                )
+            )
+        )
         fields[vol.Required(CONF_NIGHT_SILENT, default=False)] = BooleanSelector()
         return self._form("presets", fields)
 
     async def async_step_device_controls(self, user_input=None) -> ConfigFlowResult:
-        """Edit command priority, display and sound."""
+        """Edit command priority and appliance preferences."""
         driver = Midea(self.hass, self.config_entry).driver_entry
         beep_supported = driver is not None and MIDEA_BEEP_OPTION in driver.options
         if user_input is not None:
@@ -300,6 +322,8 @@ class PortaSplitOptionsFlow(OptionsFlowWithReload):
 
         fields = {
             vol.Required(CONF_LOCK, default=False): BooleanSelector(),
+            vol.Required(CONF_KEEP_SWING, default=False): BooleanSelector(),
+            vol.Required(CONF_KEEP_ION, default=False): BooleanSelector(),
             vol.Required(CONF_DISPLAY, default=DISPLAY_FOLLOW): SelectSelector(
                 SelectSelectorConfig(
                     options=[DISPLAY_FOLLOW, "on", "off"],
@@ -312,6 +336,24 @@ class PortaSplitOptionsFlow(OptionsFlowWithReload):
             fields[vol.Optional(CONF_BEEP)] = BooleanSelector()
             suggested[CONF_BEEP] = driver.options[MIDEA_BEEP_OPTION]
         return self._form("device_controls", fields, suggested)
+
+    async def async_step_energy(self, user_input=None) -> ConfigFlowResult:
+        """Set the optional price for estimating electricity costs."""
+        if user_input is not None:
+            return self._save(user_input, remove=(CONF_ENERGY_PRICE,))
+        return self._form(
+            "energy",
+            {
+                vol.Optional(CONF_ENERGY_PRICE): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        step="any",
+                        unit_of_measurement=f"{self.hass.config.currency}/kWh",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                )
+            },
+        )
 
     async def async_step_daily_pause(self, user_input=None) -> ConfigFlowResult:
         """Edit the daily pause without touching window and presence settings."""

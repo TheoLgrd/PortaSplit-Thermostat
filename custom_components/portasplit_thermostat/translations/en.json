@@ -30,6 +30,7 @@
           "sensors": "Sensors and regulation",
           "presets": "Presets and Boost",
           "device_controls": "Midea controls",
+          "energy": "Energy",
           "daily_pause": "Daily pause",
           "windows": "Windows",
           "presence": "Presence"
@@ -54,10 +55,12 @@
         "description": "Setpoints are in °C. Boost restores the previous setting when it ends.",
         "data": {
           "boost_minutes": "Boost duration",
+          "night_fan_mode": "Fan speed when Night starts",
           "night_silent": "Enable outdoor silent mode with Night"
         },
         "data_description": {
           "boost_minutes": "When the timer ends, the thermostat returns to the setting used before Boost.",
+          "night_fan_mode": "Applies the selected speed when entering Night or when starting the Midea in Night. You can then change the speed during Night.",
           "night_silent": "Uses the outdoor unit's silent mode when Midea Smart AC exposes it. The thermostat turns it off when leaving Night if it was the one that enabled it."
         },
         "sections": {
@@ -87,13 +90,27 @@
         "title": "Midea controls",
         "data": {
           "lock_controls": "Give Home Assistant priority",
+          "keep_swing": "Keep swing on",
+          "keep_ion": "Keep ionization on",
           "display_mode": "Midea display",
           "beep": "Midea confirmation beep"
         },
         "data_description": {
           "lock_controls": "After a direct change on the Midea, the thermostat restores the mode, power state, and setpoint chosen in Home Assistant.",
+          "keep_swing": "Restores swing when it is turned off while the Midea is running. The thermostat prefers vertical swing when available.",
+          "keep_ion": "Keeps the Ion function on while the Midea is running if Midea Smart AC exposes a Purifier switch.",
           "display_mode": "Applies when the Midea is running and exposes a display switch in Midea Smart AC.",
           "beep": "Changing this setting reloads Midea Smart AC. The appliance applies it with the next climate command."
+        }
+      },
+      "energy": {
+        "title": "Energy",
+        "description": "Tracking by preset uses the Midea Smart AC Power sensor. Enable this sensor on the Midea device if it is disabled.",
+        "data": {
+          "energy_price": "Electricity price per kWh"
+        },
+        "data_description": {
+          "energy_price": "Optional. The price applies to new readings in the Home Assistant currency."
         }
       },
       "daily_pause": {
@@ -143,6 +160,13 @@
     }
   },
   "selector": {
+    "night_fan_mode": {
+      "options": {
+        "follow": "Keep current speed",
+        "low": "Low",
+        "silent": "Silent"
+      }
+    },
     "display_mode": {
       "options": {
         "follow": "Leave under appliance control",
@@ -226,6 +250,12 @@
           "midea_target_temperature_c": {
             "name": "Midea setpoint (°C)"
           },
+          "midea_current_temperature_c": {
+            "name": "Midea internal temperature (°C)"
+          },
+          "applied_temperature_correction_c": {
+            "name": "Applied setpoint correction (°C)"
+          },
           "outdoor_temperature_c": {
             "name": "Outdoor temperature (°C)"
           },
@@ -252,6 +282,20 @@
           }
         }
       }
+    },
+    "sensor": {
+      "energy_none": { "name": "Energy – Manual" },
+      "energy_away": { "name": "Energy – Away" },
+      "energy_eco": { "name": "Energy – Eco" },
+      "energy_comfort": { "name": "Energy – Comfort" },
+      "energy_boost": { "name": "Energy – Boost" },
+      "energy_sleep": { "name": "Energy – Night" },
+      "cost_none": { "name": "Cost – Manual" },
+      "cost_away": { "name": "Cost – Away" },
+      "cost_eco": { "name": "Cost – Eco" },
+      "cost_comfort": { "name": "Cost – Comfort" },
+      "cost_boost": { "name": "Cost – Boost" },
+      "cost_sleep": { "name": "Cost – Night" }
     },
     "switch": {
       "ieco": {

@@ -1,6 +1,7 @@
 """Constants for the PortaSplit thermostat."""
 
 from homeassistant.components.climate import (
+    FAN_LOW,
     PRESET_AWAY,
     PRESET_BOOST,
     PRESET_COMFORT,
@@ -22,10 +23,14 @@ CONF_CORRECTION = "max_correction"
 CONF_BEEP = "beep"
 CONF_LOCK = "lock_controls"
 CONF_DISPLAY = "display_mode"
+CONF_KEEP_SWING = "keep_swing"
+CONF_KEEP_ION = "keep_ion"
+CONF_ENERGY_PRICE = "energy_price"
 CONF_PAUSE_ENABLED = "pause_enabled"
 CONF_PAUSE_START = "pause_start"
 CONF_PAUSE_END = "pause_end"
 CONF_BOOST_MINUTES = "boost_minutes"
+CONF_NIGHT_FAN_MODE = "night_fan_mode"
 CONF_NIGHT_SILENT = "night_silent"
 CONF_PRESENCE_ENTITY = "presence_entity"
 CONF_PRESENCE_ACTION = "presence_action"
@@ -35,6 +40,8 @@ CONF_WINDOW_CLOSE_SECONDS = "window_close_seconds"
 MIDEA_BEEP_OPTION = "prompt_tone"
 PRESET_IECO = "ieco"
 DISPLAY_FOLLOW = "follow"
+DEFAULT_NIGHT_FAN_MODE = "follow"
+NIGHT_FAN_MODES = (FAN_LOW, "silent")
 ABSENCE_TURN_OFF = "off"
 ABSENCE_PRESETS = (PRESET_AWAY, PRESET_ECO, PRESET_COMFORT, PRESET_SLEEP)
 ABSENCE_ACTIONS = (ABSENCE_TURN_OFF, *ABSENCE_PRESETS)

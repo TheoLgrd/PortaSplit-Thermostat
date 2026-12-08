@@ -21,8 +21,9 @@ Ouvrez **Paramètres → Appareils et services → Intégrations → PortaSplit 
 ```text
 Configurer
 ├── Sondes et régulation
-├── Préréglages et Boost · Chaud, Froid, silence avec Nuit
-├── Commandes Midea · Priorité, afficheur, bip
+├── Préréglages et Boost · Chaud, Froid, ventilation et silence avec Nuit
+├── Commandes Midea · Priorité, afficheur, bip, oscillation, ionisation
+├── Énergie · Tarif du kWh
 ├── Pause quotidienne
 ├── Fenêtres
 └── Présence · Interrupteur et action en cas d’absence
@@ -39,6 +40,15 @@ Configurer
 
 - **Donner la priorité à Home Assistant.** Cette option est désactivée par défaut. Quand elle est activée, le thermostat rétablit le dernier mode et la consigne qu’il a demandés après un changement direct sur la Midea. Un arrêt effectué sur l’appareil est donc suivi d’une remise en marche si le thermostat demande un mode actif. Un arrêt effectué depuis le thermostat annule la reprise. Les pauses programmées et les pauses fenêtre gardent leurs effets. Lorsque cette option est désactivée, le thermostat suit le mode de la Midea et accepte une consigne modifiée sur l’appareil pendant le chauffage ou la climatisation.
 - **Affichage de la Midea.** Choisissez **Allumé**, **Éteint** ou **Laisser l’appareil gérer l’affichage**. Le réglage s’applique quand la Midea fonctionne et que Midea Smart AC expose l’interrupteur **Affichage**.
+- **Ventilation.** Quand la Midea fonctionne, le thermostat maintient la vitesse sur **Auto** hors du préréglage **Nuit**, y compris en mode manuel. La vitesse d’entrée en **Nuit** se règle dans **Préréglages et Boost**.
+- **Oscillation.** Activez **Maintenir l’oscillation active** pour la rétablir si elle est coupée pendant que la Midea fonctionne. Le thermostat privilégie l’oscillation verticale et conserve une autre direction si elle est déjà active.
+- **Ionisation.** Activez **Maintenir l’ionisation active** pour garder la fonction Ion active pendant le fonctionnement, y compris en **Nuit**. Cette option utilise l’interrupteur **Purificateur** de Midea Smart AC.
+
+## Consommation par préréglage
+
+Activez l’entité **Puissance** de l’appareil dans **Midea Smart AC**. Le thermostat utilise les relevés en watts pour cumuler les kWh pendant le fonctionnement, dans le compteur du préréglage actif. Le compteur **Manuel** couvre le fonctionnement sans préréglage. Le suivi commence dès que la mesure est disponible.
+
+Renseignez le prix du kWh dans **Configurer → Énergie** pour obtenir aussi un compteur de coût estimé par préréglage, dans la devise de Home Assistant. Un changement de tarif s’applique aux nouvelles mesures. Les compteurs reprennent leur total au redémarrage. Pour comparer plusieurs jours, ajoutez les capteurs de coût ou d’énergie à une carte **Graphique de statistiques** et choisissez une période d’un jour et la statistique **Variation**.
 
 ## Préréglages
 
@@ -61,6 +71,8 @@ Sélectionnez **Boost** depuis la tuile ou avec `climate.set_preset_mode`. Le co
 L’échéance `boost_until` est accessible dans les attributs du thermostat pendant le Boost. Elle est conservée au redémarrage. Le compte à rebours continue pendant l’arrêt et les pauses.
 
 ### Nuit silencieuse
+
+Dans **Préréglages et Boost → Vitesse de ventilation à l’entrée de Nuit**, choisissez **Basse** ou **Silencieuse** selon les vitesses annoncées par la Midea. Par défaut, le thermostat garde la vitesse actuelle. Il applique la vitesse choisie à l’entrée de **Nuit** et à chaque démarrage de l’appareil sous ce préréglage. Vous pouvez ensuite modifier la vitesse sur la Midea pendant **Nuit**. En quittant **Nuit**, la ventilation revient sur **Auto**.
 
 Dans **Préréglages et Boost**, activez **Activer le silence extérieur avec Nuit**. Lorsque le préréglage Nuit est actif et que la Midea fonctionne, le thermostat active le mode silencieux de l’unité extérieure (`out_silent`). Il le coupe en quittant Nuit s’il l’avait lui-même activé. Si la Midea est à l’arrêt à ce moment-là, la commande attend le prochain démarrage. La fonction est facultative et dépend de l’interrupteur **Mode silencieux extérieur** de Midea Smart AC. [Fonctions Midea Smart AC](https://github.com/mill1000/midea-ac-py#device-0xac-features)
 
@@ -94,7 +106,7 @@ Pour l’**affichage**, ajoutez à côté de la tuile l’interrupteur **Afficha
 
 L’interrupteur **iECO** de PortaSplit Thermostat est disponible en mode **Climatisation** si l’appareil annonce cette fonction. Une fois désactivé, la consigne de pièce est reprise lors du prochain ajustement. Les modes d’oscillation sont ceux annoncés par l’appareil.
 
-Exemple de carte à coller dans le tableau de bord. Adaptez les deux identifiants aux entités créées chez vous et activez la fonction d’oscillation si l’appareil la prend en charge.
+L’exemple ci-dessous affiche la température interne de la Midea, sa consigne et la correction sous la tuile du thermostat. La correction apparaît dès que la consigne lue sur la Midea correspond à celle calculée pour la consigne de pièce. Par exemple, une correction de **−2 °C** fait passer une demande de **19 °C** dans la pièce à une consigne de **17 °C** côté Midea. Adaptez les deux identifiants aux entités créées chez vous.
 
 ```yaml
 type: vertical-stack
@@ -113,6 +125,21 @@ cards:
       - type: toggle
   - type: entities
     entities:
+      - type: attribute
+        entity: climate.salon
+        attribute: midea_current_temperature_c
+        name: Température interne Midea
+        suffix: " °C"
+      - type: attribute
+        entity: climate.salon
+        attribute: midea_target_temperature_c
+        name: Consigne Midea
+        suffix: " °C"
+      - type: attribute
+        entity: climate.salon
+        attribute: applied_temperature_correction_c
+        name: Correction appliquée
+        suffix: " °C"
       - type: attribute
         entity: climate.salon
         attribute: outdoor_temperature_c
@@ -147,7 +174,3 @@ sequence:
 | Lancer le Boost temporisé | `climate.set_preset_mode` | `preset_mode: boost` |
 | Piloter l’oscillation | `climate.set_swing_mode` | Un `swing_mode` disponible sur la Midea |
 | Activer ou couper iECO | `switch.turn_on` / `switch.turn_off` | Cibler l’interrupteur iECO pendant la climatisation |
-
-## Améliorations possibles
-
-- Exploiter les mesures de puissance disponibles dans Midea Smart AC pour visualiser le coût par préréglage et ajuster les horaires.

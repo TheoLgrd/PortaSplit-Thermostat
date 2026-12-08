@@ -21,6 +21,7 @@ from homeassistant.const import (
     STATE_ON,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfPower,
     UnitOfTemperature,
 )
 from homeassistant.core import HomeAssistant, State, callback, valid_entity_id
@@ -28,11 +29,12 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.event import async_track_state_change_event
-from homeassistant.util.unit_conversion import TemperatureConverter
+from homeassistant.util.unit_conversion import PowerConverter, TemperatureConverter
 
 from .const import (
     CONF_DISPLAY,
     CONF_INDOOR,
+    CONF_KEEP_ION,
     CONF_MIDEA,
     CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
@@ -107,6 +109,25 @@ class Midea:
         return self.registry.async_get_entity_id(
             "switch", MIDEA_DOMAIN, f"{self.unique_id}-{feature}"
         )
+
+    @property
+    def power_sensor_id(self) -> str | None:
+        """Find Midea Smart AC's instantaneous power sensor."""
+        return self.registry.async_get_entity_id(
+            "sensor", MIDEA_DOMAIN, f"{self.unique_id}-real_time_power_usage"
+        )
+
+    @property
+    def power_watts(self) -> float | None:
+        """Read a valid instantaneous power measurement in watts."""
+        if state := self.state(self.power_sensor_id):
+            value = finite_number(state.state)
+            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+            if value is not None and value >= 0 and unit in UnitOfPower:
+                return finite_number(
+                    PowerConverter.convert(value, unit, UnitOfPower.WATT)
+                )
+        return None
 
     def switch_state(self, feature: str) -> str | None:
         state = self.state(self.switch_id(feature))
@@ -239,7 +260,11 @@ class Midea:
 
     @callback
     def async_watch(
-        self, notify: Callable[[], None], *, sensors: bool = False
+        self,
+        notify: Callable[[], None],
+        *,
+        sensors: bool = False,
+        extra_entities: Callable[[], tuple[str | None, ...]] | None = None,
     ) -> Callable[[], None]:
         """Watch source state changes and follow registry renames."""
         watched: set[str] = set()
@@ -259,12 +284,16 @@ class Midea:
                     ids.append(self.switch_id("display"))
                 if self.options.get(CONF_NIGHT_SILENT):
                     ids.append(self.switch_id("out_silent"))
+                if self.options.get(CONF_KEEP_ION):
+                    ids.append(self.switch_id("purifier"))
                 if self.presence_reference:
                     ids.append(self.resolve_entity_id(self.presence_reference))
                 ids.extend(
                     self.resolve_entity_id(reference)
                     for reference in self.window_references
                 )
+            if extra_entities:
+                ids.extend(extra_entities())
             current = {entity_id for entity_id in ids if entity_id}
             if current == watched:
                 return

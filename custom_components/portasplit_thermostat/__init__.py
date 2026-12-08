@@ -8,13 +8,13 @@ from homeassistant.exceptions import ConfigEntryNotReady
 from .const import DOMAIN
 from .midea import Midea
 
-PLATFORMS = (Platform.CLIMATE, Platform.SWITCH)
+PLATFORMS = (Platform.CLIMATE, Platform.SWITCH, Platform.SENSOR)
 
 type PortaSplitConfigEntry = ConfigEntry[Midea]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: PortaSplitConfigEntry) -> bool:
-    """Set up the thermostat and its iECO switch."""
+    """Set up the thermostat, iECO switch, and consumption sensors."""
     midea = Midea(hass, entry)
     if not (driver := midea.driver_entry) or driver.disabled_by is not None:
         raise ConfigEntryNotReady(

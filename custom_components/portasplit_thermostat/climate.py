@@ -11,19 +11,27 @@ from zoneinfo import ZoneInfo
 
 from homeassistant.components.climate import (
     ATTR_CURRENT_TEMPERATURE,
+    ATTR_FAN_MODE,
+    ATTR_FAN_MODES,
     ATTR_HVAC_ACTION,
     ATTR_HVAC_MODE,
     ATTR_HVAC_MODES,
     ATTR_PRESET_MODE,
     ATTR_SWING_MODE,
     ATTR_SWING_MODES,
+    FAN_AUTO,
     PRESET_BOOST,
     PRESET_NONE,
     PRESET_SLEEP,
+    SERVICE_SET_FAN_MODE,
     SERVICE_SET_HVAC_MODE,
     SERVICE_SET_PRESET_MODE,
     SERVICE_SET_SWING_MODE,
     SERVICE_SET_TEMPERATURE,
+    SWING_BOTH,
+    SWING_HORIZONTAL,
+    SWING_OFF,
+    SWING_VERTICAL,
     ClimateEntity,
     ClimateEntityFeature,
     HVACAction,
@@ -59,7 +67,10 @@ from .const import (
     CONF_DISPLAY,
     CONF_HEAT,
     CONF_INDOOR,
+    CONF_KEEP_ION,
+    CONF_KEEP_SWING,
     CONF_LOCK,
+    CONF_NIGHT_FAN_MODE,
     CONF_NIGHT_SILENT,
     CONF_OUTDOOR,
     CONF_PAUSE_ENABLED,
@@ -72,6 +83,7 @@ from .const import (
     DEFAULT_BOOST_MINUTES,
     DEFAULT_CORRECTION,
     DEFAULT_MANUAL,
+    DEFAULT_NIGHT_FAN_MODE,
     DEFAULT_PAUSE_END,
     DEFAULT_PAUSE_START,
     DEFAULT_PRESETS,
@@ -90,6 +102,12 @@ from .daily_pause import DailyPause
 from .midea import CELSIUS, Midea, finite_number
 
 _LOGGER = logging.getLogger(__name__)
+
+_AIRFLOW_SERVICES = {
+    ATTR_FAN_MODE: SERVICE_SET_FAN_MODE,
+    ATTR_SWING_MODE: SERVICE_SET_SWING_MODE,
+}
+_AIRFLOW_RETRY_SECONDS = 10
 
 
 @dataclass(frozen=True)
@@ -178,6 +196,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         self._lock_controls = midea.options.get(CONF_LOCK, False)
         self._locked_mode: HVACMode | None = None
         self._expected_target: float | None = None
+        self._last_adjustment: tuple[HVACMode, float, float] | None = None
         self._observed: tuple[HVACMode | None, float | None, str | None] = (
             None,
             None,
@@ -186,6 +205,14 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         self._observed_display: str | None = None
         self._sync_timer: Callable[[], None] | None = None
         self._display_mode = midea.options.get(CONF_DISPLAY, DISPLAY_FOLLOW)
+        self._keep_swing = midea.options.get(CONF_KEEP_SWING, False)
+        self._keep_ion = midea.options.get(CONF_KEEP_ION, False)
+        self._night_fan_mode = midea.options.get(
+            CONF_NIGHT_FAN_MODE, DEFAULT_NIGHT_FAN_MODE
+        )
+        # None outside a running Night, False awaiting the speed, True confirmed.
+        self._night_fan_applied: bool | None = None
+        self._last_airflow_write: dict[str, float] = {}
         self._daily_pause = (
             DailyPause(
                 time.fromisoformat(
@@ -283,6 +310,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
+        midea_target = self._midea.climate_temperature(ATTR_TEMPERATURE)
         attributes = {
             "midea_entity": self._midea.entity_id,
             "outdoor_temperature_c": self._midea.sensor_temperature(CONF_OUTDOOR),
@@ -291,9 +319,11 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                 if self._midea.sensor_temperature(CONF_INDOOR) is not None
                 else self._midea.entity_id
             ),
-            "midea_target_temperature_c": self._midea.climate_temperature(
-                ATTR_TEMPERATURE
+            "midea_current_temperature_c": self._midea.climate_temperature(
+                ATTR_CURRENT_TEMPERATURE
             ),
+            "midea_target_temperature_c": midea_target,
+            "applied_temperature_correction_c": self._applied_correction(midea_target),
         }
         if self._boost_until:
             attributes["boost_until"] = self._boost_until.isoformat()
@@ -510,7 +540,8 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             self._boost_until = None
         self._profile = preset_mode
         self._async_schedule_boost()
-        if self._night_silent or self._quiet_managed:
+        self._async_observe_night_fan()
+        if self._night_silent or self._quiet_managed or self._airflow_changes():
             self._async_request_sync()
 
     @callback
@@ -547,6 +578,14 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                 self._manual[mode] = target
             self._awaiting_initial_target = False
         self._async_observe_controls(mode, target)
+        self._async_observe_night_fan()
+        now = monotonic()
+        if any(
+            now - self._last_airflow_write.get(control, float("-inf"))
+            >= _AIRFLOW_RETRY_SECONDS
+            for control in self._airflow_changes()
+        ):
+            self._async_request_sync()
         self.async_write_ha_state()
 
     @callback
@@ -640,7 +679,8 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         limit = self._max_correction
         return min(limit, max(-limit, internal - room))
 
-    async def _async_send_target(self, *, automatic: bool = False) -> None:
+    def _setpoint_mode(self) -> HVACMode | None:
+        """Return the active mode when the thermostat owns the setpoint."""
         mode = self.hvac_mode
         if (
             not self._running
@@ -650,26 +690,48 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
             or self._presence_blocks_power()
             or (self._locked_mode is not None and mode != self._locked_mode)
         ):
-            return
+            return None
         # Native presets such as iECO or freeze protection can own the setpoint.
         if self._midea.attrs.get(ATTR_PRESET_MODE) not in (PRESET_NONE, None):
+            return None
+        return mode
+
+    def _applied_correction(self, midea_target: float | None) -> float | None:
+        """Show the last adjustment once it matches both displayed setpoints."""
+        if self._last_adjustment is None or midea_target is None:
+            return None
+        mode, room_target, adjusted_target = self._last_adjustment
+        if (
+            self._setpoint_mode() == mode
+            and self._room_target(mode) == room_target
+            and self._same_target(midea_target, adjusted_target)
+        ):
+            return round(adjusted_target - room_target, 2)
+        return None
+
+    async def _async_send_target(self, *, automatic: bool = False) -> None:
+        if (mode := self._setpoint_mode()) is None:
             return
         now = monotonic()
         if automatic and now - self._last_write < CORRECTION_INTERVAL:
             return
 
-        target = self._bounded_target(self._room_target(mode) + self._correction())
+        room_target = self._room_target(mode)
+        target = self._bounded_target(room_target + self._correction())
         current = self._midea.climate_temperature(ATTR_TEMPERATURE)
-        if current is not None and self._same_target(target, current):
-            return
-        self._last_write = now
-        self._expected_target = target
-        await self._midea.async_call(
-            SERVICE_SET_TEMPERATURE,
-            temperature=TemperatureConverter.convert(
-                target, CELSIUS, self.hass.config.units.temperature_unit
-            ),
-        )
+        if current is None or not self._same_target(target, current):
+            self._last_write = now
+            self._expected_target = target
+            await self._midea.async_call(
+                SERVICE_SET_TEMPERATURE,
+                temperature=TemperatureConverter.convert(
+                    target, CELSIUS, self.hass.config.units.temperature_unit
+                ),
+            )
+        adjustment = (mode, room_target, target)
+        if self._running and adjustment != self._last_adjustment:
+            self._last_adjustment = adjustment
+            self.async_write_ha_state()
 
     async def _async_regulate(self, _now: datetime) -> None:
         async with self._midea.lock:
@@ -700,6 +762,7 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
                             or profile_changed
                         )
                     )
+                    await self._async_apply_airflow()
                     await self._async_apply_display()
                     await self._async_apply_night_silence()
             except HomeAssistantError as error:
@@ -770,6 +833,74 @@ class PortaSplitThermostat(ClimateEntity, RestoreEntity):
         self._last_mode_write = now
         await self._async_change_mode(wanted)
         return self.hvac_mode == wanted
+
+    @callback
+    def _async_observe_night_fan(self) -> None:
+        """Start a new fan adjustment each time the running Night profile begins."""
+        night = (
+            self.preset_mode == PRESET_SLEEP
+            and self.hvac_mode not in (None, HVACMode.OFF)
+        )
+        if night != (self._night_fan_applied is not None):
+            self._night_fan_applied = False if night else None
+            self._last_airflow_write.pop(ATTR_FAN_MODE, None)
+        if (
+            self._night_fan_applied is False
+            and self._midea.attrs.get(ATTR_FAN_MODE) == self._night_fan_mode
+        ):
+            self._night_fan_applied = True
+
+    def _airflow_changes(self) -> dict[str, str]:
+        """Find the airflow preferences the running appliance has not applied."""
+        if self.hvac_mode in (None, HVACMode.OFF):
+            return {}
+        attrs = self._midea.attrs
+        changes = {}
+        fan_mode = FAN_AUTO
+        if self.preset_mode == PRESET_SLEEP:
+            fan_mode = (
+                self._night_fan_mode
+                if self._night_fan_applied is False
+                else DEFAULT_NIGHT_FAN_MODE
+            )
+        if (
+            fan_mode != DEFAULT_NIGHT_FAN_MODE
+            and fan_mode in (attrs.get(ATTR_FAN_MODES) or ())
+            and attrs.get(ATTR_FAN_MODE) != fan_mode
+        ):
+            changes[ATTR_FAN_MODE] = fan_mode
+        if self._keep_swing and self.swing_mode == SWING_OFF:
+            for mode in (SWING_VERTICAL, SWING_BOTH, SWING_HORIZONTAL):
+                if mode in self.swing_modes:
+                    changes[ATTR_SWING_MODE] = mode
+                    break
+        if self._keep_ion and self._midea.switch_state("purifier") == STATE_OFF:
+            changes["purifier"] = STATE_ON
+        return changes
+
+    async def _async_apply_airflow(self) -> None:
+        self._async_observe_night_fan()
+        for control, value in self._airflow_changes().items():
+            if self.hvac_mode in (None, HVACMode.OFF):
+                return
+            now = monotonic()
+            if (
+                now - self._last_airflow_write.get(control, float("-inf"))
+                < _AIRFLOW_RETRY_SECONDS
+            ):
+                continue
+            self._last_airflow_write[control] = now
+            try:
+                if control == "purifier":
+                    await self._midea.async_set_switch(control, value)
+                else:
+                    await self._midea.async_call(
+                        _AIRFLOW_SERVICES[control], **{control: value}
+                    )
+            except HomeAssistantError as error:
+                _LOGGER.debug(
+                    "Could not set %s on %s: %s", control, self._midea.entity_id, error
+                )
 
     async def _async_apply_display(self) -> None:
         if (
